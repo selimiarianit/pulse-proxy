@@ -20,6 +20,7 @@ go test ./...
 go test -race ./...               # kërkon cgo dhe gcc në PATH
 go vet ./...
 gofmt -w .
+docker build -t pulse-proxy .     # GO_VERSION në Dockerfile duhet të përputhet me go.mod
 ```
 
 Para se një ndryshim të quhet i përfunduar: `gofmt -w .`, `go vet ./...` dhe `go test ./...` (me `-race` nëse ka gcc).
