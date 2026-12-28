@@ -12,6 +12,9 @@ func TestLoadConfig(t *testing.T) {
 		wantAddr     string
 		wantUpstream string
 		// Zero means the default.
+		wantRPS       float64
+		wantBurst     int
+		wantTrust     bool
 		wantThreshold int
 		wantRecovery  time.Duration
 		wantErr       bool
@@ -40,6 +43,35 @@ func TestLoadConfig(t *testing.T) {
 			wantThreshold: 3,
 			wantRecovery:  90 * time.Second,
 		},
+		{
+			name: "rate limit settings",
+			env: map[string]string{
+				"UPSTREAM_URL":        "http://localhost:3000",
+				"RATE_LIMIT_RPS":      "0.5",
+				"RATE_LIMIT_BURST":    "3",
+				"TRUST_PROXY_HEADERS": "true",
+			},
+			wantAddr:     ":8080",
+			wantUpstream: "http://localhost:3000",
+			wantRPS:      0.5,
+			wantBurst:    3,
+			wantTrust:    true,
+		},
+		{
+			name:         "trust explicitly disabled",
+			env:          map[string]string{"UPSTREAM_URL": "http://localhost:3000", "TRUST_PROXY_HEADERS": "false"},
+			wantAddr:     ":8080",
+			wantUpstream: "http://localhost:3000",
+		},
+		{name: "RPS not a number", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "x"}, wantErr: true},
+		{name: "zero RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "0"}, wantErr: true},
+		{name: "negative RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "-1"}, wantErr: true},
+		{name: "NaN RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "NaN"}, wantErr: true},
+		{name: "infinite RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "Inf"}, wantErr: true},
+		{name: "burst not an integer", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_BURST": "1.5"}, wantErr: true},
+		{name: "zero burst", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_BURST": "0"}, wantErr: true},
+		{name: "negative burst", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_BURST": "-1"}, wantErr: true},
+		{name: "trust not a boolean", env: map[string]string{"UPSTREAM_URL": "http://localhost", "TRUST_PROXY_HEADERS": "yes"}, wantErr: true},
 		{name: "threshold not a number", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_FAILURE_THRESHOLD": "x"}, wantErr: true},
 		{name: "zero threshold", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_FAILURE_THRESHOLD": "0"}, wantErr: true},
 		{name: "recovery without unit", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_RECOVERY_TIMEOUT": "30"}, wantErr: true},
@@ -67,6 +99,22 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if got := cfg.Upstream.String(); got != tt.wantUpstream {
 				t.Errorf("Upstream = %q, want %q", got, tt.wantUpstream)
+			}
+			wantRPS, wantBurst := tt.wantRPS, tt.wantBurst
+			if wantRPS == 0 {
+				wantRPS = 10
+			}
+			if wantBurst == 0 {
+				wantBurst = 20
+			}
+			if cfg.RateLimitRPS != wantRPS {
+				t.Errorf("RateLimitRPS = %v, want %v", cfg.RateLimitRPS, wantRPS)
+			}
+			if cfg.RateLimitBurst != wantBurst {
+				t.Errorf("RateLimitBurst = %d, want %d", cfg.RateLimitBurst, wantBurst)
+			}
+			if cfg.TrustProxyHeaders != tt.wantTrust {
+				t.Errorf("TrustProxyHeaders = %v, want %v", cfg.TrustProxyHeaders, tt.wantTrust)
 			}
 			wantThreshold, wantRecovery := tt.wantThreshold, tt.wantRecovery
 			if wantThreshold == 0 {

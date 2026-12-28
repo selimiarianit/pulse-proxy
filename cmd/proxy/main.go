@@ -16,9 +16,6 @@ import (
 )
 
 const (
-	requestsPerSecond = 10
-	burst             = 20
-
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 10 * time.Second
@@ -45,7 +42,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	limiter, err := proxy.NewRateLimiter(requestsPerSecond, burst)
+	limiter, err := proxy.NewRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.TrustProxyHeaders)
 	if err != nil {
 		return fmt.Errorf("create rate limiter: %w", err)
 	}

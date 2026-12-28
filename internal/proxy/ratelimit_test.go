@@ -12,7 +12,7 @@ import (
 
 func newTestLimiter(t *testing.T, rate float64, burst int) (*RateLimiter, *time.Time) {
 	t.Helper()
-	l, err := NewRateLimiter(rate, burst)
+	l, err := NewRateLimiter(rate, burst, false)
 	if err != nil {
 		t.Fatalf("NewRateLimiter(%v, %d) error: %v", rate, burst, err)
 	}
@@ -38,7 +38,7 @@ func TestNewRateLimiter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewRateLimiter(tt.rate, tt.burst)
+			_, err := NewRateLimiter(tt.rate, tt.burst, false)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("NewRateLimiter() error = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -62,6 +62,7 @@ func TestRateLimiterMiddleware(t *testing.T) {
 		name  string
 		rate  float64
 		burst int
+		trust bool
 		steps []step
 	}{
 		{
@@ -112,10 +113,19 @@ func TestRateLimiterMiddleware(t *testing.T) {
 				{remoteAddr: "192.0.2.1:1", forwardedFor: "203.0.113.2", wantStatus: limited, wantRetryAfter: "1"},
 			},
 		},
+		{
+			name: "clients behind a trusted load balancer have separate limits", rate: 1, burst: 1, trust: true,
+			steps: []step{
+				{remoteAddr: "192.0.2.1:1", forwardedFor: "203.0.113.1", wantStatus: ok},
+				{remoteAddr: "192.0.2.1:1", forwardedFor: "203.0.113.2", wantStatus: ok},
+				{remoteAddr: "192.0.2.9:1", forwardedFor: "203.0.113.1", wantStatus: limited, wantRetryAfter: "1"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l, now := newTestLimiter(t, tt.rate, tt.burst)
+			l.trustProxyHeaders = tt.trust
 			calls, wantCalls := 0, 0
 			h := l.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls++ }))
 
@@ -141,6 +151,41 @@ func TestRateLimiterMiddleware(t *testing.T) {
 			}
 			if calls != wantCalls {
 				t.Errorf("next handler called %d times, want %d", calls, wantCalls)
+			}
+		})
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	const peer = "192.0.2.1"
+	tests := []struct {
+		name         string
+		trust        bool
+		forwardedFor []string
+		want         string
+	}{
+		{name: "untrusted header is ignored", forwardedFor: []string{"203.0.113.1"}, want: peer},
+		{name: "single IP", trust: true, forwardedFor: []string{"203.0.113.1"}, want: "203.0.113.1"},
+		{name: "first of several", trust: true, forwardedFor: []string{"203.0.113.1, 198.51.100.1"}, want: "203.0.113.1"},
+		{name: "skips invalid entries", trust: true, forwardedFor: []string{"unknown, , 203.0.113.1"}, want: "203.0.113.1"},
+		{name: "continues to the next header line", trust: true, forwardedFor: []string{"unknown", "203.0.113.1"}, want: "203.0.113.1"},
+		{name: "IPv4 with port", trust: true, forwardedFor: []string{"203.0.113.1:5000"}, want: "203.0.113.1"},
+		{name: "IPv6", trust: true, forwardedFor: []string{"2001:DB8:0::1"}, want: "2001:db8::1"},
+		{name: "IPv6 with port", trust: true, forwardedFor: []string{"[2001:db8::1]:5000"}, want: "2001:db8::1"},
+		{name: "IPv6 zone is dropped", trust: true, forwardedFor: []string{"fe80::1%eth0"}, want: "fe80::1"},
+		{name: "IPv4-mapped", trust: true, forwardedFor: []string{"::ffff:203.0.113.1"}, want: "203.0.113.1"},
+		{name: "missing header falls back", trust: true, want: peer},
+		{name: "no valid IP falls back", trust: true, forwardedFor: []string{"unknown, 999.1.1.1"}, want: peer},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			req.RemoteAddr = peer + ":1234"
+			for _, v := range tt.forwardedFor {
+				req.Header.Add("X-Forwarded-For", v)
+			}
+			if got := clientIP(req, tt.trust); got != tt.want {
+				t.Errorf("clientIP() = %q, want %q", got, tt.want)
 			}
 		})
 	}

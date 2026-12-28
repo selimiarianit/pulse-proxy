@@ -3,6 +3,7 @@ package proxy
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"time"
@@ -10,6 +11,8 @@ import (
 
 const (
 	defaultListenAddr              = ":8080"
+	defaultRateLimitRPS            = 10
+	defaultRateLimitBurst          = 20
 	defaultBreakerFailureThreshold = 5
 	defaultBreakerRecoveryTimeout  = 30 * time.Second
 )
@@ -19,6 +22,15 @@ type Config struct {
 	ListenAddr string
 	Upstream   *url.URL
 
+	// RateLimitRPS is the sustained number of requests per second allowed for
+	// each client IP.
+	RateLimitRPS float64
+	// RateLimitBurst is the number of requests a client IP may send at once.
+	RateLimitBurst int
+	// TrustProxyHeaders identifies clients by X-Forwarded-For. It is only safe
+	// behind a load balancer that overwrites the header.
+	TrustProxyHeaders bool
+
 	// BreakerFailureThreshold is the number of consecutive upstream failures
 	// that opens the circuit.
 	BreakerFailureThreshold int
@@ -27,8 +39,8 @@ type Config struct {
 	BreakerRecoveryTimeout time.Duration
 }
 
-// LoadConfig reads LISTEN_ADDR, UPSTREAM_URL, BREAKER_FAILURE_THRESHOLD and
-// BREAKER_RECOVERY_TIMEOUT through getenv, which is normally os.Getenv.
+// LoadConfig reads and validates the environment variables listed in README.md
+// through getenv, which is normally os.Getenv.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	addr := getenv("LISTEN_ADDR")
 	if addr == "" {
@@ -48,6 +60,37 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if upstream.Hostname() == "" {
 		return Config{}, errors.New("UPSTREAM_URL must include a host")
+	}
+
+	var rps float64 = defaultRateLimitRPS
+	if raw := getenv("RATE_LIMIT_RPS"); raw != "" {
+		rps, err = strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse RATE_LIMIT_RPS: %w", err)
+		}
+		// Negated so that NaN is rejected too.
+		if !(rps > 0) || math.IsInf(rps, 0) {
+			return Config{}, fmt.Errorf("RATE_LIMIT_RPS must be positive and finite, got %v", rps)
+		}
+	}
+
+	burst := defaultRateLimitBurst
+	if raw := getenv("RATE_LIMIT_BURST"); raw != "" {
+		burst, err = strconv.Atoi(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse RATE_LIMIT_BURST: %w", err)
+		}
+		if burst < 1 {
+			return Config{}, fmt.Errorf("RATE_LIMIT_BURST must be at least 1, got %d", burst)
+		}
+	}
+
+	trustProxyHeaders := false
+	if raw := getenv("TRUST_PROXY_HEADERS"); raw != "" {
+		trustProxyHeaders, err = strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse TRUST_PROXY_HEADERS: %w", err)
+		}
 	}
 
 	threshold := defaultBreakerFailureThreshold
@@ -75,6 +118,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return Config{
 		ListenAddr:              addr,
 		Upstream:                upstream,
+		RateLimitRPS:            rps,
+		RateLimitBurst:          burst,
+		TrustProxyHeaders:       trustProxyHeaders,
 		BreakerFailureThreshold: threshold,
 		BreakerRecoveryTimeout:  recovery,
 	}, nil
