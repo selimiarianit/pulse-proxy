@@ -63,7 +63,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           proxy.NewRouter(metrics, proxied),
+		Handler:           proxy.NewRouter(proxy.RequireBearerToken(cfg.MetricsToken, metrics), proxied),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 	}

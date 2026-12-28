@@ -5,7 +5,7 @@ Reverse proxy në Go me rate limiting per-IP, circuit breaker dhe metrika. Vetë
 ## Struktura
 
 - `cmd/proxy`: pika e hyrjes (konfigurimi, HTTP server, graceful shutdown)
-- `internal/proxy`: konfigurimi, reverse proxy, rate limiter, circuit breaker, metrikat dhe router-i
+- `internal/proxy`: konfigurimi, reverse proxy, rate limiter, circuit breaker, metrikat, autentikimi i `/metrics` dhe router-i
 
 ## Endpoint-et lokale
 
@@ -34,6 +34,7 @@ Para se një ndryshim të quhet i përfunduar: `gofmt -w .`, `go vet ./...` dhe 
 | `RATE_LIMIT_RPS` | jo | `10` | Kërkesa në sekondë për IP (numër dhjetor pozitiv) |
 | `RATE_LIMIT_BURST` | jo | `20` | Kapaciteti i token bucket-it për IP |
 | `TRUST_PROXY_HEADERS` | jo | `false` | IP-ja e klientit nga `X-Forwarded-For`; e sigurt vetëm pas një load balancer-i që e mbishkruan header-in |
+| `METRICS_TOKEN` | jo | bosh | Bearer token për `/metrics`; bosh do të thotë pa autentikim |
 | `BREAKER_FAILURE_THRESHOLD` | jo | `5` | Gabime radhazi (error transporti ose 5xx) që hapin qarkun |
 | `BREAKER_RECOVERY_TIMEOUT` | jo | `30s` | Sa qëndron i hapur qarku para një kërkese provë (`time.ParseDuration`) |
 

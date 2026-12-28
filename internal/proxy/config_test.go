@@ -15,6 +15,7 @@ func TestLoadConfig(t *testing.T) {
 		wantRPS       float64
 		wantBurst     int
 		wantTrust     bool
+		wantToken     string
 		wantThreshold int
 		wantRecovery  time.Duration
 		wantErr       bool
@@ -63,6 +64,15 @@ func TestLoadConfig(t *testing.T) {
 			wantAddr:     ":8080",
 			wantUpstream: "http://localhost:3000",
 		},
+		{
+			name:         "metrics token",
+			env:          map[string]string{"UPSTREAM_URL": "http://localhost:3000", "METRICS_TOKEN": "s3cret"},
+			wantAddr:     ":8080",
+			wantUpstream: "http://localhost:3000",
+			wantToken:    "s3cret",
+		},
+		{name: "metrics token with newline", env: map[string]string{"UPSTREAM_URL": "http://localhost", "METRICS_TOKEN": "s3cret\n"}, wantErr: true},
+		{name: "blank metrics token", env: map[string]string{"UPSTREAM_URL": "http://localhost", "METRICS_TOKEN": " "}, wantErr: true},
 		{name: "RPS not a number", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "x"}, wantErr: true},
 		{name: "zero RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "0"}, wantErr: true},
 		{name: "negative RPS", env: map[string]string{"UPSTREAM_URL": "http://localhost", "RATE_LIMIT_RPS": "-1"}, wantErr: true},
@@ -115,6 +125,9 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if cfg.TrustProxyHeaders != tt.wantTrust {
 				t.Errorf("TrustProxyHeaders = %v, want %v", cfg.TrustProxyHeaders, tt.wantTrust)
+			}
+			if cfg.MetricsToken != tt.wantToken {
+				t.Errorf("MetricsToken = %q, want %q", cfg.MetricsToken, tt.wantToken)
 			}
 			wantThreshold, wantRecovery := tt.wantThreshold, tt.wantRecovery
 			if wantThreshold == 0 {

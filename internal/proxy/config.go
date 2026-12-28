@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,10 @@ type Config struct {
 	// TrustProxyHeaders identifies clients by X-Forwarded-For. It is only safe
 	// behind a load balancer that overwrites the header.
 	TrustProxyHeaders bool
+
+	// MetricsToken is the bearer token required by /metrics. Empty means that
+	// the endpoint is open.
+	MetricsToken string
 
 	// BreakerFailureThreshold is the number of consecutive upstream failures
 	// that opens the circuit.
@@ -93,6 +98,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	metricsToken := getenv("METRICS_TOKEN")
+	// Such a token could never match a header. A trailing newline from a secret
+	// file is the usual cause. The value is left out of the error on purpose.
+	if strings.ContainsFunc(metricsToken, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return Config{}, errors.New("METRICS_TOKEN must contain only printable ASCII characters without spaces")
+	}
+
 	threshold := defaultBreakerFailureThreshold
 	if raw := getenv("BREAKER_FAILURE_THRESHOLD"); raw != "" {
 		threshold, err = strconv.Atoi(raw)
@@ -121,6 +133,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		RateLimitRPS:            rps,
 		RateLimitBurst:          burst,
 		TrustProxyHeaders:       trustProxyHeaders,
+		MetricsToken:            metricsToken,
 		BreakerFailureThreshold: threshold,
 		BreakerRecoveryTimeout:  recovery,
 	}, nil

@@ -33,6 +33,7 @@ Brenda kontejnerit `localhost` është vetë kontejneri. Për një upstream në 
 | `RATE_LIMIT_RPS` | `10` | Kërkesa në sekondë për IP; pranon edhe vlera si `0.5` |
 | `RATE_LIMIT_BURST` | `20` | Sa kërkesa mund të dërgojë një IP menjëherë (të paktën 1) |
 | `TRUST_PROXY_HEADERS` | `false` | Merr IP-në e klientit nga `X-Forwarded-For`; shih [më poshtë](#pas-një-load-balancer-i) |
+| `METRICS_TOKEN` | bosh | Token-i që kërkon `/metrics`; bosh do të thotë pa autentikim |
 | `BREAKER_FAILURE_THRESHOLD` | `5` | Sa gabime radhazi e hapin qarkun (të paktën 1) |
 | `BREAKER_RECOVERY_TIMEOUT` | `30s` | Sa qëndron i hapur qarku para kërkesës provë, p.sh. `500ms`, `1m30s` |
 
@@ -57,7 +58,15 @@ Me `TRUST_PROXY_HEADERS=true` përdoret IP-ja e parë e vlefshme në `X-Forwarde
 | `GET /metrics` | Numri i kërkesave, gabimet dhe vonesa, në formatin Prometheus |
 | Çdo gjë tjetër | Përcillet te `UPSTREAM_URL`, me të njëjtën metodë, rrugë dhe query |
 
-`/healthz` dhe `/metrics` nuk kalojnë nga rate limiter-i dhe nuk kanë autentikim. Nëse porti është publik, kufizo aksesin te `/metrics`.
+`/healthz` dhe `/metrics` nuk kalojnë nga rate limiter-i.
+
+Si default `/metrics` është i hapur për këdo që arrin portin. Nëse porti është publik, vendos `METRICS_TOKEN`; pa token-in e saktë përgjigja është `401`:
+
+```sh
+curl -H "Authorization: Bearer <token>" http://localhost:8080/metrics
+```
+
+Token-i dërgohet i pakriptuar mbi HTTP, ndaj jashtë një rrjeti të besuar përdor TLS përpara proxy-t.
 
 ## Zhvillimi lokal
 
