@@ -1,11 +1,15 @@
 # CLAUDE.md
 
-Reverse proxy në Go me rate limiting per-IP. Vetëm standard library.
+Reverse proxy në Go me rate limiting per-IP, circuit breaker dhe metrika. Vetëm standard library.
 
 ## Struktura
 
 - `cmd/proxy`: pika e hyrjes (konfigurimi, HTTP server, graceful shutdown)
-- `internal/proxy`: konfigurimi, reverse proxy dhe middleware-i i rate limiter-it
+- `internal/proxy`: konfigurimi, reverse proxy, rate limiter, circuit breaker, metrikat dhe router-i
+
+## Endpoint-et lokale
+
+`GET /healthz` (proxy është gjallë, pavarësisht upstream-it) dhe `GET /metrics` (formati Prometheus) shërbehen nga vetë proxy: nuk përcillen, nuk kufizohen nga rate limiter-i dhe nuk numërohen në metrika. Çdo gjë tjetër shkon te upstream-i.
 
 ## Komandat
 
@@ -26,6 +30,8 @@ Para se një ndryshim të quhet i përfunduar: `gofmt -w .`, `go vet ./...` dhe 
 | --- | --- | --- | --- |
 | `UPSTREAM_URL` | po | - | URL absolute `http`/`https` ku përcillen kërkesat |
 | `LISTEN_ADDR` | jo | `:8080` | Adresa ku dëgjon proxy |
+| `BREAKER_FAILURE_THRESHOLD` | jo | `5` | Gabime radhazi (error transporti ose 5xx) që hapin qarkun |
+| `BREAKER_RECOVERY_TIMEOUT` | jo | `30s` | Sa qëndron i hapur qarku para një kërkese provë (`time.ParseDuration`) |
 
 ## Rregullat e kodit
 

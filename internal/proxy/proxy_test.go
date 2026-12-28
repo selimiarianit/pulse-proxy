@@ -50,7 +50,7 @@ func TestProxy(t *testing.T) {
 			req.Header.Set("X-Forwarded-For", "203.0.113.9")
 			rec := httptest.NewRecorder()
 
-			New(upstream, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
+			New(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
 
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)

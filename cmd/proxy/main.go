@@ -1,4 +1,4 @@
-// Command proxy runs the rate-limited reverse proxy.
+// Command proxy runs the reverse proxy.
 package main
 
 import (
@@ -22,6 +22,10 @@ const (
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 2 * time.Minute
 	shutdownTimeout   = 10 * time.Second
+
+	// Without this limit a hanging upstream would never count as a failure, and
+	// the circuit breaker would not open.
+	upstreamHeaderTimeout = 30 * time.Second
 )
 
 func main() {
@@ -46,9 +50,23 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("create rate limiter: %w", err)
 	}
 
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return fmt.Errorf("unexpected default transport type %T", http.DefaultTransport)
+	}
+	transport := defaultTransport.Clone()
+	transport.ResponseHeaderTimeout = upstreamHeaderTimeout
+	breaker, err := proxy.NewBreaker(transport, cfg.BreakerFailureThreshold, cfg.BreakerRecoveryTimeout, logger)
+	if err != nil {
+		return fmt.Errorf("create circuit breaker: %w", err)
+	}
+
+	metrics := proxy.NewMetrics()
+	proxied := metrics.Middleware(limiter.Middleware(proxy.New(cfg.Upstream, breaker, logger)))
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           limiter.Middleware(proxy.New(cfg.Upstream, logger)),
+		Handler:           proxy.NewRouter(metrics, proxied),
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 	}

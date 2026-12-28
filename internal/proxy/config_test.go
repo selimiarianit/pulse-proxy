@@ -1,6 +1,9 @@
 package proxy
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLoadConfig(t *testing.T) {
 	tests := []struct {
@@ -8,7 +11,10 @@ func TestLoadConfig(t *testing.T) {
 		env          map[string]string
 		wantAddr     string
 		wantUpstream string
-		wantErr      bool
+		// Zero means the default.
+		wantThreshold int
+		wantRecovery  time.Duration
+		wantErr       bool
 	}{
 		{
 			name:         "all set",
@@ -22,6 +28,22 @@ func TestLoadConfig(t *testing.T) {
 			wantAddr:     ":8080",
 			wantUpstream: "http://localhost:3000",
 		},
+		{
+			name: "breaker settings",
+			env: map[string]string{
+				"UPSTREAM_URL":              "http://localhost:3000",
+				"BREAKER_FAILURE_THRESHOLD": "3",
+				"BREAKER_RECOVERY_TIMEOUT":  "1m30s",
+			},
+			wantAddr:      ":8080",
+			wantUpstream:  "http://localhost:3000",
+			wantThreshold: 3,
+			wantRecovery:  90 * time.Second,
+		},
+		{name: "threshold not a number", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_FAILURE_THRESHOLD": "x"}, wantErr: true},
+		{name: "zero threshold", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_FAILURE_THRESHOLD": "0"}, wantErr: true},
+		{name: "recovery without unit", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_RECOVERY_TIMEOUT": "30"}, wantErr: true},
+		{name: "negative recovery", env: map[string]string{"UPSTREAM_URL": "http://localhost", "BREAKER_RECOVERY_TIMEOUT": "-1s"}, wantErr: true},
 		{name: "missing upstream", wantErr: true},
 		{name: "malformed upstream", env: map[string]string{"UPSTREAM_URL": "http://[::1"}, wantErr: true},
 		{name: "unsupported scheme", env: map[string]string{"UPSTREAM_URL": "ftp://example.com"}, wantErr: true},
@@ -45,6 +67,19 @@ func TestLoadConfig(t *testing.T) {
 			}
 			if got := cfg.Upstream.String(); got != tt.wantUpstream {
 				t.Errorf("Upstream = %q, want %q", got, tt.wantUpstream)
+			}
+			wantThreshold, wantRecovery := tt.wantThreshold, tt.wantRecovery
+			if wantThreshold == 0 {
+				wantThreshold = defaultBreakerFailureThreshold
+			}
+			if wantRecovery == 0 {
+				wantRecovery = defaultBreakerRecoveryTimeout
+			}
+			if cfg.BreakerFailureThreshold != wantThreshold {
+				t.Errorf("BreakerFailureThreshold = %d, want %d", cfg.BreakerFailureThreshold, wantThreshold)
+			}
+			if cfg.BreakerRecoveryTimeout != wantRecovery {
+				t.Errorf("BreakerRecoveryTimeout = %v, want %v", cfg.BreakerRecoveryTimeout, wantRecovery)
 			}
 		})
 	}
